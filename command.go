@@ -40,7 +40,7 @@ type leavingReader struct {
 }
 
 func (r *leavingReader) Read(p []byte) (int, error) {
-	if r.done || r.from == nil {
+	if r.done {
 		return 0, io.EOF
 	}
 	n, err := r.from.Read(p)

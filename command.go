@@ -36,8 +36,14 @@ func runConsole(ctx context.Context, c sdk.Command, a params.ConsoleArg) error {
 	input := &leavingReader{from: c.Stdin, left: leaveCall}
 	err = exec.Console(call, "kind:"+string(resolved.Kind), spec.NodeRequest{Identity: a.Deployment},
 		sdk.Terminal{Input: input, Output: c.Stdout, Resize: c.Resize})
+	return ended(ctx, input, err)
+}
+
+// ended is what the command answers once the console call `err` is over. A caller that left ends the call itself,
+// which is no failure of the console; a call core cancelled, with or without the key, stays cancelled (D-PROTO-8).
+func ended(ctx context.Context, input *leavingReader, err error) error {
 	if input.done.Load() && ctx.Err() == nil {
-		return nil // the caller left: that the call ended is no failure of the console
+		return nil
 	}
 	return err
 }

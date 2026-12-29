@@ -209,3 +209,18 @@ func TestTheKeyEndsACallThatTheConsoleWouldHold(t *testing.T) {
 		t.Fatalf("status %d, stderr %q", status, errs)
 	}
 }
+
+// The key makes a cancelled console call no failure, unless core cancelled the command's own call (D-PROTO-8).
+func TestACancelledCommandStaysCancelled(t *testing.T) {
+	left := &leavingReader{}
+	left.done.Store(true)
+	gone := errors.New("canceled")
+	over, cancel := context.WithCancel(t.Context())
+	if err := ended(over, left, gone); err != nil {
+		t.Fatalf("the caller left, yet %v", err)
+	}
+	cancel()
+	if err := ended(over, left, gone); !errors.Is(err, gone) {
+		t.Fatalf("core cancelled the call, yet %v", err)
+	}
+}

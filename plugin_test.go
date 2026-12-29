@@ -28,6 +28,7 @@ type fakeCore struct {
 	asked []string
 	sizes []spec.StreamResize
 	fails bool
+	holds bool // the console does not end with its input
 }
 
 func (c *fakeCore) Project(_ context.Context, in *pb.ProjectInput) (*pb.ProjectOutput, error) {
@@ -62,6 +63,10 @@ func (c *fakeCore) Console(stream pb.Charly_ConsoleServer) error {
 	for {
 		frame, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
+			if c.holds { // a console with a terminal runs on after the input, until the caller ends the call
+				<-stream.Context().Done()
+				return stream.Context().Err()
+			}
 			return nil
 		}
 		if err != nil {
@@ -186,10 +191,21 @@ func TestAnUnknownDeploymentHasNoConsole(t *testing.T) {
 	}
 }
 
+// What is typed after the key is not the console's, and the key ends the call once what came before it is read.
 func TestTheKeyLeavesTheConsole(t *testing.T) {
-	core := &fakeCore{}
-	out, _, status := ran(t, core, `{"deployment":"app"}`, "ls\n\x1dgone\n")
-	if status != 0 || out != "LS\n" {
-		t.Fatalf("status %d, stdout %q: what is typed after the key must not reach the console", status, out)
+	left := 0
+	r := &leavingReader{from: strings.NewReader("ls\n\x1dgone\n"), left: func() { left++ }}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "ls\n" || left != 1 {
+		t.Fatalf("read %q (%v), left %d times", got, err, left)
+	}
+}
+
+// A console with a terminal does not end with its input, so the key ends the call (D-VENUE-6), and that is no failure.
+func TestTheKeyEndsACallThatTheConsoleWouldHold(t *testing.T) {
+	core := &fakeCore{holds: true}
+	_, errs, status := ran(t, core, `{"deployment":"app"}`, "ls\n\x1d")
+	if status != 0 || errs != "Ctrl-] leaves the console of app\r\n" {
+		t.Fatalf("status %d, stderr %q", status, errs)
 	}
 }
